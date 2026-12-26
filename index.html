@@ -1,12 +1,24 @@
 <!doctype html>
-<html lang="en" data-critters-container>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>furkantoprak.com</title>
-  <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{background-color:#000;color:#fff}</style><link rel="stylesheet" href="styles-25G6LRSH.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="styles-25G6LRSH.css"></noscript></head>
+  <title>furkan toprak</title>
+  <meta name="description" content="swarm it.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' fill='%235a5e66'/><rect x='1' y='0' width='6' height='3' fill='%232a2420'/><rect x='1' y='3' width='6' height='4' fill='%23c9b0a1'/><rect x='2' y='4' width='1' height='1' fill='%2316171a'/><rect x='5' y='4' width='1' height='1' fill='%2316171a'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
 <body>
-  <app-root></app-root>
-<script src="polyfills-SCHOHYNV.js" type="module"></script><script src="main-OGGG4EP3.js" type="module"></script></body>
+  <main>
+    <div class="stage">
+      <canvas id="c" aria-label="pixel art of furkan furiously typing on a laptop, seen from the laptop's hinge"></canvas>
+      <button class="mute" id="mute" type="button" aria-label="unmute" aria-pressed="true"></button>
+    </div>
+    <div class="box" id="box" aria-live="polite">
+      <span class="star">*</span>
+      <span id="line"></span><span class="cursor">▮</span>
+    </div>
+  </main>
+  <script src="main.js"></script>
+</body>
 </html>
