@@ -93,7 +93,27 @@ canvas {
 .mute:hover, .mute:focus-visible { opacity: 1; }
 .mute svg { width: 100%; height: 100%; shape-rendering: crispEdges; }
 
+.prompt {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  padding: 4px 10px;
+  border: 3px solid #eceae6;
+  background: #16171a;
+  color: #eceae6;
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: blink 1.1s steps(1) infinite;
+  transition: opacity .3s;
+}
+.prompt.gone { opacity: 0; animation: none; }
+@keyframes blink { 50% { opacity: 0.35; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .prompt { animation: none; }
   .box.shout { animation: none; }
   .cursor { animation: none; }
 }

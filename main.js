@@ -18,7 +18,8 @@
   // ---------- palette (muted, near grayscale) ----------
   const P = {
     out: '#16171a', white: '#eceae6',
-    bg0: '#43464c', bg1: '#4c4f56', bg2: '#555960', bg3: '#5f636a', bg4: '#6a6e75', bg5: '#757980',
+    bg0: '#2a2040', bg1: '#32264c', bg2: '#3b2d58', bg3: '#443464', bg4: '#4e3b70', bg5: '#58437c',
+    desk: '#5b4f4a', deskEdge: '#7a6a62', deskDark: '#4a3f3b',
     line: '#9ea2a9',
     skin: '#c9b0a1', skinShade: '#a68f82', skinShade2: '#7f6c63', skinLit: '#d8c7bc',
     stubble: '#a8968b', stubbleDark: '#8f7e75',
@@ -29,6 +30,7 @@
     metal: '#9a9ca2',
     deck: '#8b8e94', deckHi: '#a9acb2', deckShade: '#6c6f75',
     key: '#2c2e33', keyHi: '#4a4d54', keyPress: '#c8cacf',
+    cat: '#b07a4a', catDark: '#8a5a34', catLight: '#d2a77c', catNose: '#b07f78',
     red: '#a8504a', redDark: '#6e302c', sweat: '#a9b8c4',
   };
   const PAL = Object.values(P).map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
@@ -88,24 +90,146 @@
 
   // laptop deck: far edge (palm rest, near his body) at y=150, hinge at the bottom of the frame
   const DECK = { y0: 150, y1: 182, hw0: 84, hw1: 142 };
-  const KEY_ROWS = [[158, 161], [162, 165.5], [166.5, 170.5], [171.5, 176], [177, 182]];
-  const KEY_COLS = 14;
-  const keyFlash = new Float32Array(KEY_ROWS.length * KEY_COLS);
   const deckHW = (y) => DECK.hw0 + ((y - DECK.y0) / (DECK.y1 - DECK.y0)) * (DECK.hw1 - DECK.hw0);
-  function flashKeyAt(x, y) {
-    let r = KEY_ROWS.findIndex(([a, b]) => y >= a - 0.5 && y <= b + 0.5);
-    if (r < 0) r = y < KEY_ROWS[0][0] ? 0 : KEY_ROWS.length - 1;
-    const mid = (KEY_ROWS[r][0] + KEY_ROWS[r][1]) / 2;
-    const hw = deckHW(mid) - 10;
-    const col = clamp(Math.floor(((x - (CX - hw)) / (hw * 2)) * KEY_COLS), 0, KEY_COLS - 1);
-    keyFlash[r * KEY_COLS + col] = 1;
+
+  // Real laptop layout (row widths are 15 key units). The camera looks from the hinge, so rows
+  // run from the space bar (far, by his body) to the function keys (nearest the camera), and
+  // left/right are mirrored: his left-hand keys show up on the right of the screen.
+  const kbHW = (y) => 58 + ((y - 157) / 25) * 24;
+  const ones = (s) => s.split('').map((c) => [c, 1]);
+  const KB_LAYOUT = [
+    [[157, 159.8], [['fn', 1], ['ctrl', 1], ['opt', 1], ['lcmd', 1.25], [' ', 5.5], ['rcmd', 1.25], ['ropt', 1], ['left', 1], ['updown', 1], ['right', 1]]],
+    [[160.6, 163.8], [['lshift', 2.25], ...ones('zxcvbnm,./'), ['rshift', 2.75]]],
+    [[164.6, 168.2], [['caps', 1.75], ...ones("asdfghjkl;'"), ['\n', 2.25]]],
+    [[169, 173], [['\t', 1.5], ...ones('qwertyuiop[]'), ['\\', 1.5]]],
+    [[173.8, 178.2], [...ones('`1234567890-='), ['\b', 2]]],
+    [[179, 182], Array.from({ length: 15 }, (_, i) => ['f' + i, 1])],
+  ];
+  const KEYS = [];
+  const KEY = {};
+  KB_LAYOUT.forEach(([[y0, y1], row], r) => {
+    const hw = kbHW((y0 + y1) / 2);
+    let u = 0;
+    for (const [id, w] of row) {
+      const k = { id, r, x: CX + hw - ((u + w / 2) / 15) * hw * 2, w: (w / 15) * hw * 2, y0, y1, y: (y0 + y1) / 2, flash: 0 };
+      KEYS.push(k);
+      KEY[id] = k;
+      u += w;
+    }
+  });
+  const SHIFTED = { '~': '`', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/' };
+  function keyForChar(c) {
+    if (KEY[c]) return { key: KEY[c], shift: false };
+    if (SHIFTED[c]) return { key: KEY[SHIFTED[c]], shift: true };
+    const lc = c.toLowerCase();
+    return KEY[lc] ? { key: KEY[lc], shift: lc !== c } : null;
   }
+  // touch-typing finger per key: [his hand, finger 0=index 1=middle 2=ring 3=pinky 4=thumb]
+  const FINGER_OF = {};
+  const assign = (hand, finger, ids) => { for (const id of ids) FINGER_OF[id] = [hand, finger]; };
+  assign('L', 3, ['`', '1', 'q', 'a', 'z', '\t', 'caps', 'lshift', 'fn', 'ctrl', 'f0', 'f1']);
+  assign('L', 2, ['2', 'w', 's', 'x', 'opt', 'f2', 'f3']);
+  assign('L', 1, ['3', 'e', 'd', 'c', 'f4', 'f5']);
+  assign('L', 0, ['4', '5', 'r', 't', 'f', 'g', 'v', 'b', 'f6']);
+  assign('L', 4, ['lcmd']);
+  assign('R', 4, [' ', 'rcmd']);
+  assign('R', 0, ['6', '7', 'y', 'u', 'h', 'j', 'n', 'm', 'f7', 'f8']);
+  assign('R', 1, ['8', 'i', 'k', ',', 'f9', 'f10']);
+  assign('R', 2, ['9', 'o', 'l', '.', 'ropt', 'f11']);
+  assign('R', 3, ['0', '-', '=', 'p', '[', ']', '\\', ';', "'", '/', '\n', '\b', 'rshift', 'left', 'updown', 'right', 'f12', 'f13', 'f14']);
+  const HOME = { L: ['f', 'd', 's', 'a'], R: ['j', 'k', 'l', ';'] };
+  const handName = (h) => (h.side === 1 ? 'L' : 'R'); // his left hand is on the right of the screen
 
   // hands: four fingers + thumb each, fingertips point at the camera
   const hands = [-1, 1].map((s, i) => ({
-    side: s, ph: i * 1.7, x: CX + s * 31, y: 0, lift: 0, prevLift: 0,
-    fingers: Array.from({ length: 5 }, () => ({ p: 0, next: rnd(0.3) })),
+    side: s, ph: i * 1.7, x: CX + s * 31, y: 0, lift: 0, prevLift: 0, mode: 'type', px: 0, py: 0,
+    fingers: Array.from({ length: 5 }, () => ({ p: 0, reach: 0, hold: 0, rx: 0, ry: 0 })),
   }));
+
+  // ---------- typing ----------
+  // Types real text one key at a time with the right finger, shift with the other hand's pinky,
+  // word gaps, line-end pauses, thinking pauses and the occasional typo fixed with backspace.
+  const CODE = [
+    'func swarm(ctx context.Context) error {',
+    '\treturn ship(ctx, opts...)',
+    '}',
+    'git commit -m "swarm it"',
+    'kubectl rollout status deploy/api',
+    'const latency = p99(samples);',
+    'if err != nil { return err }',
+    'SELECT id FROM tickets WHERE done = false;',
+    'npm test && npm run build',
+    'def handler(event): return swarm(event)',
+    'git push origin main',
+  ];
+  const typist = { line: 0, i: 0, next: 0.4, typo: null, lastHand: null };
+  const handFree = (h) => h.lift <= 2 && h.mode === 'type' && !(h.side === -1 && cat.pet > 0.05) && !(h.side === 1 && coffee.active);
+  function pressFinger(h, fi, k, hold = 0.05) {
+    const st = h.fingers[fi];
+    st.p = 1;
+    st.reach = 1;
+    st.hold = hold;
+    if (fi < 4) {
+      const f = FINGERS[fi];
+      st.rx = clamp((k.x - (h.x + h.side * f.x * HS)) / HS, -10, 10);
+      st.ry = clamp((k.y - KEY.f.y) / HS, -5, 8);
+    } else {
+      st.rx = 0;
+      st.ry = 0;
+    }
+    k.flash = 1;
+  }
+  function strokeKey(k, shift) {
+    const fo = FINGER_OF[k.id];
+    if (!fo) return;
+    const h = hands.find((q) => handName(q) === fo[0]);
+    if (!handFree(h)) return;
+    pressFinger(h, fo[1], k);
+    if (shift) {
+      const sk = fo[0] === 'L' ? KEY.rshift : KEY.lshift;
+      const h2 = hands.find((q) => handName(q) === FINGER_OF[sk.id][0]);
+      if (handFree(h2)) pressFinger(h2, 3, sk, 0.12);
+    }
+    clack(0.012);
+    typist.lastHand = fo[0];
+  }
+  function tickTypist(dt) {
+    if (active.mega) return; // both fists are busy pounding
+    typist.next -= dt;
+    if (typist.next > 0) return;
+    const text = CODE[typist.line];
+    let c;
+    if (typist.typo) {
+      c = typist.typo.shift();
+      if (!typist.typo.length) typist.typo = null;
+    } else if (typist.i >= text.length) {
+      c = '\n';
+      typist.line = (typist.line + 1 + Math.floor(rnd(CODE.length - 1))) % CODE.length;
+      typist.i = 0;
+    } else {
+      c = text[typist.i++];
+      if (Math.random() < 0.025 && /^[a-z]$/.test(c)) {
+        // hit a neighbouring key, notice, backspace, retype
+        const k = KEY[c];
+        const row = KEYS.filter((q) => q.r === k.r && /^[a-z]$/.test(q.id));
+        const j = clamp(row.indexOf(k) + (Math.random() < 0.5 ? -1 : 1), 0, row.length - 1);
+        typist.typo = ['\b', c];
+        c = row[j].id;
+      }
+    }
+    const prevHand = typist.lastHand;
+    const kc = keyForChar(c);
+    if (kc) strokeKey(kc.key, kc.shift);
+    const wpm = 65 + rage * 55;
+    let gap = (60 / (wpm * 5)) * rnd(0.55, 1.45);
+    const fo = kc && FINGER_OF[kc.key.id];
+    if (fo && prevHand) gap *= fo[0] === prevHand ? 1.15 : 0.8; // alternating hands is quicker
+    if (c === ' ') gap += rnd(0, 0.06);
+    if (c === '\n') gap += rnd(0.3, 0.7);
+    if (typist.typo && typist.typo[0] === '\b') gap += rnd(0.15, 0.3); // the "oops" beat
+    if (Math.random() < 0.02 * (1.2 - rage)) gap += rnd(0.4, 0.9);    // thinking
+    typist.next = gap;
+  }
 
   // ---------- audio ----------
   let ac = null, muted = true, noiseBuf = null;
@@ -223,7 +347,7 @@
   // ---------- particles ----------
   function pound(h) {
     clack(0.05);
-    for (let k = 0; k < 4; k++) flashKeyAt(h.x + rnd(-14, 14), rnd(160, 178));
+    for (const k of KEYS) if (Math.abs(k.x - h.x) < 16 && Math.random() < 0.4) k.flash = 1;
     if (reduce) return;
     for (let i = 0; i < 4; i++) {
       particles.push({ kind: 'cap', x: h.x + rnd(-10, 10), y: 168, vx: rnd(-60, 60), vy: rnd(-120, -60), life: rnd(0.4, 0.7) });
@@ -273,7 +397,7 @@
           ctx.closePath();
         }], P.white, 1.5);
       } else if (p.kind === 'text') {
-        shoutText(p.text, p.x, p.y, 11, P.white);
+        shoutText(p.text, p.x, p.y, p.size || 11, P.white);
       }
     }
   }
@@ -581,7 +705,13 @@
     });
   }
 
-  // ---------- laptop + arms + hands ----------
+  // ---------- desk + laptop + arms + hands ----------
+  function drawDesk() {
+    rect(-8, 146, W + 16, H - 138, P.desk);
+    rect(-8, 146, W + 16, 1, P.out);
+    rect(-8, 147, W + 16, 1, P.deskEdge);
+    rect(-8, 170, W + 16, 18, P.deskDark);
+  }
   function drawDeck() {
     const X = (x) => CX + x;
     ink([() => {
@@ -591,16 +721,11 @@
     rect(X(-DECK.hw0), DECK.y0, DECK.hw0 * 2, 1, P.deckHi);
     // trackpad on the palm rest
     fillPath(P.deckShade, () => { ctx.moveTo(X(-18), 151.5); ctx.lineTo(X(18), 151.5); ctx.lineTo(X(19), 156); ctx.lineTo(X(-19), 156); ctx.closePath(); });
-    KEY_ROWS.forEach(([y0, y1], r) => {
-      const hw = deckHW((y0 + y1) / 2) - 10;
-      const kw = (hw * 2) / KEY_COLS;
-      for (let c = 0; c < KEY_COLS; c++) {
-        const f = keyFlash[r * KEY_COLS + c];
-        const x = X(-hw) + c * kw;
-        rect(x + 0.5, y0 + (f > 0.05 ? 0.8 : 0), kw - 1.2, y1 - y0, f > 0.05 ? P.keyPress : P.key);
-        if (f <= 0.05) rect(x + 0.5, y0, kw - 1.2, 1, P.keyHi);
-      }
-    });
+    for (const k of KEYS) {
+      const down = k.flash > 0.05;
+      rect(k.x - k.w / 2 + 0.5, k.y0 + (down ? 0.8 : 0), k.w - 1.1, k.y1 - k.y0, down ? P.keyPress : P.key);
+      if (!down) rect(k.x - k.w / 2 + 0.5, k.y0, k.w - 1.1, 1, P.keyHi);
+    }
     rect(X(-W), 180, W * 2, 2, P.out); // hinge
   }
 
@@ -622,7 +747,7 @@
 
   // hands are closest to the camera, so they are drawn in a local space and scaled up
   const HS = 1.6;
-  const HAND_TOP = 145;
+  const HAND_TOP = 136; // fingertips rest on the home row
   // index, middle, ring, pinky: knuckle x (times side), knuckle y, width, segment lengths, fan angle (times -side)
   const FINGERS = [
     { x: -5.6, y: 7.5, w: 4.4, s1: 5, s2: 6.6, a: -0.12 },
@@ -635,7 +760,8 @@
     const s = h.side;
     ctx.save();
     ctx.translate(h.px, h.py);
-    ctx.scale(HS, HS);
+    ctx.rotate(h.rot || 0);
+    ctx.scale(h.scale || HS, h.scale || HS);
     if (h.lift > 2) drawFistLocal(s); else drawHandLocal(h, s);
     ctx.restore();
     // motion smear while slamming down
@@ -685,9 +811,10 @@
     // fingers, pinky first so the index overlaps
     [3, 2, 1, 0].forEach((i) => {
       const f = FINGERS[i], st = h.fingers[i];
-      const s1 = f.s1, s2 = f.s2 + st.p * 1.6;
+      const reach = st.reach || 0;
+      const s1 = f.s1, s2 = Math.max(2.5, f.s2 + st.p * 1.6 + st.ry * reach);
       ctx.save();
-      ctx.translate(s * f.x, f.y + st.p * 0.8);
+      ctx.translate(s * f.x + st.rx * reach * 0.9, f.y + st.p * 0.8);
       ctx.rotate(-s * f.a);
       ink([
         () => ctx.roundRect(-f.w / 2, -1, f.w, s1 + 1.5, f.w / 2.4),
@@ -706,7 +833,7 @@
   // ---------- coffee ----------
   // Right hand reaches for the mug on the deck, brings it up to the mouth, sips, puts it back.
   const MUG_SCALE = 1.3;
-  const MUG_REST = [CX + 70, 150];
+  const MUG_REST = [CX + 118, 160];
   const MUG_MOUTH = [CX + 2, 88 + BODY_DY];
   const coffee = { active: false, t0: 0, next: /[?&]coffee\b/.test(location.search) ? 0.8 : 6 + Math.random() * 4, mug: MUG_REST.slice(), carrying: false };
   const ease = (u) => u * u * (3 - 2 * u);
@@ -745,7 +872,7 @@
     const kb = [h.x, HAND_TOP + h.y];
     const reach = [MUG_REST[0] + 4, MUG_REST[1] - 16];
     if (!coffee.active) {
-      const calm = !active.mega && rage < 0.8 && shown >= active.t.length;
+      const calm = !active.mega && rage < 0.8 && shown >= active.t.length && cat.state === 'away';
       if (calm && t > coffee.next && !reduce) {
         coffee.active = true;
         coffee.t0 = t;
@@ -780,11 +907,140 @@
     return true;
   }
 
+  // ---------- cat ----------
+  // An orange tabby jumps onto the lap during calm stretches; its head pokes up over the
+  // laptop's far edge and the left hand pets it. It bolts as soon as things get heated.
+  const CAT_X = CX + 2;
+  const CAT_Y = 147;
+  const cat = { state: 'away', t0: 0, next: /[?&]cat\b/.test(location.search) ? 0.5 : 4 + Math.random() * 3, stay: 7, pet: 0, purr: 0 };
+  const CAT_IN = 1.2, CAT_OUT = 1.0; // leap durations (s)
+  const catCalm = () => !active.mega && rage < 0.75;
+  const catUpset = () => !!active.mega || rage > 0.85; // only real rage scares it off
+  const CAT_FROM = [CX - 150, 205], CAT_TO = [CX + 150, 205], CAT_LAP = [CAT_X, 144];
+
+  function updateCat(dt) {
+    const ct = t - cat.t0;
+    if (cat.state === 'away') {
+      if (t > cat.next && catCalm() && !coffee.active && !reduce) { cat.state = 'in'; cat.t0 = t; }
+    } else if (cat.state === 'in') {
+      if (ct >= CAT_IN) { cat.state = 'sit'; cat.t0 = t; cat.stay = rnd(12, 18); }
+    } else if (cat.state === 'sit') {
+      if (catUpset() || ct > cat.stay) { cat.state = 'out'; cat.t0 = t; }
+      else if (cat.pet > 0.8) {
+        cat.purr -= dt;
+        if (cat.purr <= 0) {
+          cat.purr = rnd(0.9, 1.5);
+          particles.push({ kind: 'text', text: 'prrr', size: 8, x: CAT_X + 12, y: CAT_Y - 26, vx: 8, vy: -14, life: 0.9 });
+        }
+      }
+    } else if (cat.state === 'out') {
+      if (ct >= CAT_OUT) { cat.state = 'away'; cat.next = t + rnd(15, 25); }
+    }
+    const target = cat.state === 'sit' && t - cat.t0 > 0.3 ? 1 : 0;
+    cat.pet += (target - cat.pet) * Math.min(1, dt * 5);
+    if (cat.pet < 0.01) cat.pet = 0;
+  }
+
+  function drawCatSit(petAmt) {
+    const X = (v) => CAT_X + v, Y = (v) => CAT_Y + v;
+    const tail = reduce ? 0 : Math.sin(t * 2.2) * 3;
+    const tailPath = () => { ctx.moveTo(X(10), Y(0)); ctx.quadraticCurveTo(X(22), Y(-6), X(19 + tail), Y(-22)); };
+    strokePath(P.out, 5.5, tailPath);
+    strokePath(P.cat, 3.2, tailPath);
+    // shoulders (mostly hidden behind the laptop)
+    ink([ell(X(0), Y(0), 13, 9)], P.cat, 2);
+    fillPath(P.catLight, ell(X(0), Y(-2), 6, 6));
+    const lean = petAmt * 1.5;          // leans into the hand
+    const hy = -12 + petAmt * 1.2;
+    const earUp = 1 - petAmt * 0.6;     // ears flatten while petted
+    for (const s of [-1, 1]) {
+      ink([() => {
+        ctx.moveTo(X(s * 8.5 + lean), Y(hy - 3));
+        ctx.lineTo(X(s * (8.5 + 2 * petAmt) + lean), Y(hy - 3 - 10 * earUp));
+        ctx.lineTo(X(s * 2.5 + lean), Y(hy - 7));
+        ctx.closePath();
+      }], P.cat, 2);
+      fillPath(P.catLight, () => {
+        ctx.moveTo(X(s * 7 + lean), Y(hy - 4));
+        ctx.lineTo(X(s * (7.6 + 2 * petAmt) + lean), Y(hy - 3 - 7.5 * earUp));
+        ctx.lineTo(X(s * 4 + lean), Y(hy - 6));
+        ctx.closePath();
+      });
+    }
+    ink([ell(X(lean), Y(hy), 10, 8.5)], P.cat, 2);
+    // tabby stripes
+    strokePath(P.catDark, 1, () => {
+      for (const o of [-2.5, 0, 2.5]) { ctx.moveTo(X(lean + o), Y(hy - 8)); ctx.lineTo(X(lean + o * 0.8), Y(hy - 4.5)); }
+      for (const s of [-1, 1]) { ctx.moveTo(X(lean + s * 10), Y(hy + 1)); ctx.lineTo(X(lean + s * 6.5), Y(hy + 1.5)); }
+    });
+    fillPath(P.catLight, ell(X(lean), Y(hy + 4), 5, 3.5)); // muzzle
+    // eyes: open, or happy closed arcs while petted
+    for (const s of [-1, 1]) {
+      const ex = X(lean + s * 4.2), ey = Y(hy - 0.5);
+      if (petAmt > 0.5) {
+        strokePath(P.out, 1.2, () => { ctx.moveTo(ex - 1.8, ey + 0.5); ctx.quadraticCurveTo(ex, ey - 1.5, ex + 1.8, ey + 0.5); });
+      } else {
+        fillPath(P.iris, ell(ex, ey, 1.8, 2));
+        fillPath(P.out, ell(ex, ey, 0.6, 1.7));
+        rect(ex - 1, ey - 1.2, 1, 1, P.white);
+      }
+    }
+    // nose, mouth, whiskers
+    fillPath(P.catNose, () => { ctx.moveTo(X(lean - 1.3), Y(hy + 2.6)); ctx.lineTo(X(lean + 1.3), Y(hy + 2.6)); ctx.lineTo(X(lean), Y(hy + 3.9)); ctx.closePath(); });
+    strokePath(P.catDark, 0.9, () => {
+      for (const s of [-1, 1]) { ctx.moveTo(X(lean), Y(hy + 3.9)); ctx.quadraticCurveTo(X(lean + s), Y(hy + 5.5), X(lean + s * 2.2), Y(hy + 4.8)); }
+    });
+    strokePath(P.line, 0.7, () => {
+      for (const s of [-1, 1]) for (const d of [-0.8, 0.8]) { ctx.moveTo(X(lean + s * 4), Y(hy + 4)); ctx.lineTo(X(lean + s * 13), Y(hy + 4 + d * 2)); }
+    });
+  }
+
+  // mid-air leap, side view, facing +x
+  function drawCatLeap(x, y, ang) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    const tailPath = () => { ctx.moveTo(-10, 0); ctx.quadraticCurveTo(-18, -2, -24, -8); };
+    strokePath(P.out, 5, tailPath);
+    strokePath(P.cat, 2.8, tailPath);
+    for (const [x0, x1, y1] of [[7, 15, 4], [5, 12, 6], [-7, -15, 5], [-5, -13, 7]]) {
+      const leg = () => { ctx.moveTo(x0, 2); ctx.lineTo(x1, y1); };
+      strokePath(P.out, 4.5, leg);
+      strokePath(P.cat, 2.5, leg);
+    }
+    ink([ell(0, 0, 12, 5.5)], P.cat, 2);
+    fillPath(P.catLight, ell(2, 2.5, 6, 2.2));
+    strokePath(P.catDark, 1, () => { for (const o of [-6, -2, 2]) { ctx.moveTo(o, -5); ctx.lineTo(o + 1.5, -1.5); } });
+    ink([
+      () => { ctx.moveTo(10, -5); ctx.lineTo(11.5, -12); ctx.lineTo(14, -7); ctx.closePath(); },
+      () => { ctx.moveTo(15, -6); ctx.lineTo(17.5, -12); ctx.lineTo(18.5, -5); ctx.closePath(); },
+      circ(15, -2, 5.5),
+    ], P.cat, 2);
+    fillPath(P.catLight, ell(18, 0, 2.8, 2.2));
+    fillPath(P.out, ell(16.5, -3, 0.8, 1.2));
+    ctx.restore();
+  }
+
+  function catLeapPos(u, from, to) {
+    const p = lerp2(from, to, u);
+    return [p[0], p[1] - Math.sin(Math.PI * u) * 40];
+  }
+  function drawCatLeaping() {
+    const ct = t - cat.t0;
+    const inbound = cat.state === 'in';
+    const u = clamp(ct / (inbound ? CAT_IN : CAT_OUT), 0, 1);
+    const from = inbound ? CAT_FROM : CAT_LAP, to = inbound ? CAT_LAP : CAT_TO;
+    const [x, y] = catLeapPos(u, from, to);
+    const [x2, y2] = catLeapPos(Math.min(1, u + 0.02), from, to);
+    drawCatLeap(x, y, Math.atan2(y2 - y, x2 - x) * 0.6);
+  }
+
   function updateHands(dt, mega, now) {
     const heated = mega || rage > 0.85;
     for (const h of hands) {
       h.prevLift = h.lift;
-      h.x = CX + h.side * 38 + (reduce ? 0 : Math.sin(t * 3 + h.ph) * 2);
+      // index finger rests on F / J
+      h.x = KEY[HOME[handName(h)][0]].x - h.side * FINGERS[0].x * HS + (reduce ? 0 : Math.sin(t * 2 + h.ph) * 0.6);
       h.y = reduce ? 0 : Math.sin(t * 9 + h.ph) * 0.6;
       if (h.side === 1 && updateCoffee(h, now)) continue;
       // heated: fists pound the keyboard. Mega = both fists; just heated = right fist, left keeps typing.
@@ -795,20 +1051,23 @@
       h.mode = 'type';
       h.px = h.x;
       h.py = HAND_TOP + h.y - h.lift;
-      // per-finger typing
-      h.fingers.forEach((f, i) => {
-        f.p = Math.max(0, f.p - dt * 14);
-        if (h.lift > 2 || t < f.next) return;
-        f.p = 1;
-        f.next = t + rnd(0.04, 0.22) / (0.4 + rage);
-        if (i < 4) {
-          const fd = FINGERS[i];
-          flashKeyAt(h.x + h.side * fd.x * HS, HAND_TOP + (fd.y + fd.s1 + fd.s2) * HS);
-        } else {
-          flashKeyAt(CX + rnd(-12, 12), 160);
-        }
-        if (Math.random() < 0.35) clack();
-      });
+      h.rot = 0;
+      h.scale = HS;
+      // left hand pets the cat: rotates to lie across its head and strokes back and forth
+      const petting = h.side === -1 && cat.pet > 0.01;
+      if (petting) {
+        const e = ease(clamp(cat.pet, 0, 1));
+        const stroke = reduce ? 0 : Math.sin(t * 4.5) * 4;
+        [h.px, h.py] = lerp2([h.px, h.py], [CAT_X - 21 + stroke, CAT_Y - 21], e);
+        h.rot = (-Math.PI / 2) * e;
+        h.scale = HS + (0.95 - HS) * e;
+      }
+      // fingers spring back after each keystroke (the typist drives the presses)
+      for (const st of h.fingers) {
+        st.p = Math.max(0, st.p - dt * 14);
+        if (st.hold > 0) st.hold -= dt;
+        else st.reach = Math.max(0, st.reach - dt * 9);
+      }
     }
   }
 
@@ -830,11 +1089,13 @@
 
     rage += (rageTarget - rage) * Math.min(1, dt * 3);
     impact = Math.max(0, impact - dt);
-    for (let i = 0; i < keyFlash.length; i++) keyFlash[i] = Math.max(0, keyFlash[i] - dt * 10);
+    for (const k of KEYS) k.flash = Math.max(0, k.flash - dt * 10);
 
     tickDialogue(dt, now);
     const mega = !!active.mega;
+    updateCat(dt);
     updateHands(dt, mega, now);
+    tickTypist(dt);
     tickParticles(dt);
 
     // render
@@ -859,6 +1120,8 @@
     drawBody();
     drawHead(bob, anger, mega && rage > 0.9);
     ctx.restore();
+    if (cat.state === 'sit') drawCatSit(ease(clamp(cat.pet, 0, 1)));
+    drawDesk();
     drawDeck();
     if (!coffee.carrying) drawMug(coffee.mug[0], coffee.mug[1]);
     for (const h of hands) drawArm(h);
@@ -868,6 +1131,7 @@
       drawMug(coffee.mug[0], coffee.mug[1], tilt);
       drawGrip(coffee.mug[0], coffee.mug[1], tilt);
     }
+    if (cat.state === 'in' || cat.state === 'out') drawCatLeaping();
     drawParticles();
     ctx.restore();
     quantize();
@@ -886,6 +1150,7 @@
     if (e.target.closest('a, button')) return;
     initAudio();
     randomPhrase();
+    document.getElementById('prompt').classList.add('gone');
   });
   muteBtn.addEventListener('click', () => { initAudio(); setMuted(!muted); });
   window.addEventListener('keydown', (e) => {
